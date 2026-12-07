@@ -10,7 +10,10 @@ import numpy as np
 
 def make_T(R, t) -> np.ndarray:
     """Ghép R (3×3) và t (3,) thành T (4×4), hàng cuối [0 0 0 1]."""
-    raise NotImplementedError("TODO CP3: make_T")
+    T = np.eye(4)
+    T[:3, :3] = np.asarray(R, float)
+    T[:3, 3] = np.asarray(t, float).ravel()
+    return T
 
 
 def rot_z(psi) -> np.ndarray:
@@ -18,12 +21,16 @@ def rot_z(psi) -> np.ndarray:
 
     Ví dụ (slide 30): rot_z(pi/2) @ (2, 0, 0) = (0, 2, 0).
     """
-    raise NotImplementedError("TODO CP3: rot_z")
+    c, s = np.cos(psi), np.sin(psi)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
 def inv_T(T) -> np.ndarray:
     """Nghịch đảo phép biến đổi cứng bằng công thức [Rᵀ, −Rᵀt] (slide 34). Không dùng np.linalg.inv."""
-    raise NotImplementedError("TODO CP3: inv_T")
+    T = np.asarray(T, float)
+    R, t = T[:3, :3], T[:3, 3]
+    Rt = R.T  # R trực chuẩn nên R⁻¹ = Rᵀ
+    return make_T(Rt, -Rt @ t)
 
 
 def lidar_to_camera_T(T_B_L, T_B_C) -> np.ndarray:
@@ -31,7 +38,7 @@ def lidar_to_camera_T(T_B_L, T_B_C) -> np.ndarray:
 
     Ví dụ: với calib của lab, ᴸp = (6; −1; −0,6) → ᶜp = (1; 0,3; 5,7).
     """
-    raise NotImplementedError("TODO CP3: lidar_to_camera_T")
+    return chain(inv_T(T_B_C), T_B_L)
 
 
 # ---------------------------------------------------------------- cho sẵn
@@ -39,7 +46,8 @@ def chain(*Ts) -> np.ndarray:
     """Nhân các phép biến đổi theo đúng thứ tự truyền vào: chain(A, B, C) = A @ B @ C (slide 33). (cho sẵn)"""
     out = np.eye(4)
     for T in Ts:
-        out = np.asarray(T, float) @ out
+        # B2: nhân bên phải để giữ thứ tự A @ B @ C (bản gốc nhân bên trái → C @ B @ A)
+        out = out @ np.asarray(T, float)
     return out
 
 
@@ -52,4 +60,5 @@ def transform(T, P) -> np.ndarray:
 
 def R_B_from_C() -> np.ndarray:
     """Ma trận xoay đổi trục {C} optical → {B} body (slide 29): x_B = z_C, y_B = −x_C, z_B = −y_C. (cho sẵn)"""
-    return np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+    # B3: hàng y_B phải là −x_C (bản gốc ghi +x_C, định thức = −1, không phải phép xoay)
+    return np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
