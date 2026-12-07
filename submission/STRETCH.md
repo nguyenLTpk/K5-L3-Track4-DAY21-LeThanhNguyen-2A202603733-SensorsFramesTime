@@ -4,14 +4,14 @@
 |---|---|---|---|
 | ST2 · τ bằng cross-correlation (+5) | Xong | `stretch/xcorr_offset.py` | `results/stretch_ST2.json`, `results/stretch_ST2_xcorr.png` |
 | ST3 · Độ phủ bàn cờ (+3) | Xong | `stretch/calib_coverage.py` | `results/stretch_ST3.json`, `results/stretch_ST3_coverage.png` |
-| ST1 · nuScenes-mini (+5) | Mã đã viết và kiểm trên dữ liệu giả; **chưa chạy trên nuScenes-mini** vì cần tài khoản để tải dữ liệu | `stretch/nuscenes_project.py` | chưa có |
+| ST1 · nuScenes-mini (+5) | Xong | `stretch/nuscenes_project.py` | `results/stretch_ST1.json`, `results/stretch_ST1_speed.png` |
 
 Lệnh tái tạo (từ thư mục gốc repo, sau `python run.py all`):
 
 ```bash
 python stretch/xcorr_offset.py --validate 20
 python stretch/calib_coverage.py --trials 30
-python stretch/nuscenes_project.py --dataroot <thư mục nuScenes>   # ST1, khi đã có dữ liệu
+python stretch/nuscenes_project.py --dataroot <thư mục nuScenes, chứa v1.0-mini/ và samples/>
 ```
 
 ## ST2 · Ước lượng τ bằng cross-correlation, không dùng camera
@@ -84,16 +84,41 @@ Hình `results/stretch_ST2_xcorr.png`, bên phải:
    - Phủ bàn cờ tới các góc ảnh và nghiêng bàn cờ nhiều hướng.
    - Không chỉ nhìn RMS: xem độ bất định của tham số (σ_f) và kiểm calib trên một bộ ảnh riêng phủ cả ảnh.
 
-## ST1 · nuScenes-mini (chưa chạy)
+## ST1 · Chiếu LiDAR lên ảnh trên nuScenes-mini, có và không bù ego-motion
 
-Mã `stretch/nuscenes_project.py` đã viết xong.
-- **Cách làm:** với 10 sample (mỗi scene của mini một sample ở giữa), chiếu LIDAR_TOP lên CAM_FRONT theo hai cách:
-  - (a) {L} → ego(t_lidar) → {C};
-  - (b) {L} → ego(t_lidar) → global → ego(t_cam) → {C}.
+### Cách làm (`stretch/nuscenes_project.py`)
 
-  Sau đó đo trung vị |uv_a − uv_b| trên các điểm chiếu được ở cả hai cách, rồi vẽ theo tốc độ ego (tính từ ego-pose của sweep trước và sau).
-- **Không cần nuscenes-devkit:** script đọc thẳng các bảng JSON và tệp `.pcd.bin`, nên chạy được trong `.venv` của lab.
-- **Đã kiểm trên dữ liệu giả.** Tôi sinh một bộ dữ liệu giả cùng định dạng nuScenes: điểm tĩnh trong thế giới, xe chạy 0–12 m/s, có quay, camera chụp sau LiDAR 30 ms.
-  - Cách (b) khớp đáp án (chiếu bằng pose camera thật) tới 1e-4 px.
-  - Độ chênh (a) − (b) bằng 0 khi xe đứng yên và tăng theo tốc độ.
-- **Còn thiếu:** chưa có kết quả trên dữ liệu thật vì cần tải nuScenes v1.0-mini (phải đăng ký tài khoản trên nuscenes.org). Khi có dữ liệu, chạy lệnh ở đầu tệp này để sinh `results/stretch_ST1.json` và `results/stretch_ST1_speed.png`, rồi bổ sung kết quả vào mục này.
+- **Chọn sample.** Lấy 10 sample, mỗi scene của v1.0-mini một sample ở giữa scene. 10 scene này có tốc độ từ 0 đến 13 m/s, có cả lúc rẽ.
+- **Chiếu hai cách.** Điểm LIDAR_TOP được chiếu lên CAM_FRONT theo hai cách:
+  - (a) chỉ dùng ego-pose lúc LiDAR đo: {L} → ego(t_lidar) → {C};
+  - (b) bù chuyển động như slide 49: {L} → ego(t_lidar) → global → ego(t_cam) → {C}.
+- **Đo.** Chỉ giữ điểm có độ sâu > 1 m và nằm trong ảnh 1600 × 900 ở cả hai cách. Đo trung vị và p90 của |uv_a − uv_b|.
+- **Tốc độ ego.** Tính từ ego-pose của sweep LiDAR ngay trước và ngay sau. Yaw rate tính từ góc quay giữa ego(t_lidar) và ego(t_cam).
+- **Không cần nuscenes-devkit.** Script đọc thẳng các bảng JSON và tệp `.pcd.bin`, nên chạy trong `.venv` của lab. Dữ liệu để ngoài repo, không commit.
+
+### Kết quả (`results/stretch_ST1.json`, `results/stretch_ST1_speed.png`)
+
+| Scene | Tốc độ (m/s) | Yaw rate (°/s) | Xe dịch giữa t_lidar và t_cam (m) | Chênh trung vị (px) | Chênh p90 (px) |
+|---|---|---|---|---|---|
+| scene-0553 | 0,00 | 0,0 | 0,000 | 0,04 | 0,04 |
+| scene-0757 | 0,01 | 0,0 | 0,000 | 0,23 | 0,29 |
+| scene-1100 | 0,02 | −0,7 | 0,001 | 0,69 | 0,82 |
+| scene-0103 | 2,43 | 0,4 | 0,085 | 2,81 | 8,76 |
+| scene-0061 | 4,38 | **12,1** | 0,154 | 11,73 | 27,26 |
+| scene-0916 | 4,84 | **−8,1** | 0,165 | 8,80 | 20,97 |
+| scene-1094 | 6,97 | 1,8 | 0,262 | 12,14 | 28,63 |
+| scene-0655 | 7,78 | 1,7 | 0,275 | 9,44 | 29,18 |
+| scene-0796 | 12,03 | −0,1 | 0,419 | 15,68 | 42,73 |
+| scene-1077 | 12,96 | 0,7 | 0,461 | 20,37 | 57,37 |
+
+- **Độ lệch thời gian giữa camera và LiDAR.** Ở mọi sample, camera chụp trước timestamp LiDAR khoảng 34–37 ms (Δt = t_cam − t_lidar ≈ −35 ms). Trong khoảng đó, xe ở 13 m/s đi được 0,46 m.
+- **Độ chênh tăng gần tuyến tính theo tốc độ.** Khớp trên cả 10 sample: khoảng **1,41 px cho mỗi m/s**, hệ số tương quan 0,95. Chỉ tính 8 sample đi gần thẳng (|yaw rate| < 2°/s): 1,43 px/(m/s), tương quan 0,98.
+- **Khi xe đứng yên, độ chênh gần 0** (0,04–0,7 px). Phần còn lại là do ego-pose vẫn dao động nhẹ.
+- **p90 lớn hơn trung vị khoảng 3 lần** (57 px ở 13 m/s). Khi xe tiến về phía trước, điểm gần và điểm lệch xa tâm ảnh (mặt đường, xe đỗ bên cạnh) dịch nhiều nhất: Δu ≈ (u − cx)·Δz/Z. Điểm xa gần tâm ảnh gần như không dịch. Điều này giống CP5, nơi cọc gần cho đường cost nhọn hơn cọc xa.
+- **Rẽ làm độ chênh tăng thêm.** Hai sample đang rẽ (scene-0061 ở 12,1°/s, scene-0916 ở 8,1°/s) nằm trên đường xu hướng: ở cùng khoảng 4,5 m/s, chúng chênh 8,8–11,7 px. Đó là vì khi quay, mọi điểm dịch ngang khoảng f·ω·|Δt|, không phụ thuộc khoảng cách: 1266 · 0,211 rad/s · 0,036 s ≈ 9,7 px với scene-0061 và 6,1 px với scene-0916 (trường `rotation_only_pred_px`). Điều này khớp với kết luận của S3 trong lab: quay làm lệch thời gian lộ ra rõ nhất.
+
+### Kết luận
+
+Trên dữ liệu thật, bỏ qua chuyển động của xe trong khoảng 35 ms giữa lúc LiDAR quét và lúc camera chụp đã gây lệch 10–20 px (trung vị) khi xe chạy 7–13 m/s, và tới 57 px ở p90. Mức này lớn hơn nhiều so với sai số hiệu chuẩn thông thường (< 1 px), đủ để điểm LiDAR rơi ra ngoài khung bao của một người đi bộ ở xa.
+
+Vì vậy, phép chiếu LiDAR → ảnh trên xe đang chạy phải đưa điểm về ego-pose lúc camera chụp (slide 49), giống `project_center_at_camera_time` ở CP5. Muốn chính xác hơn nữa thì phải dùng pose theo thời điểm của từng điểm (deskew), vì mỗi sweep LiDAR kéo dài 50 ms.

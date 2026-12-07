@@ -152,6 +152,9 @@ def process_sample(nm: Mini, token: str) -> dict:
         "ego_speed_mps": nm.ego_speed(sd_l),
         "ego_motion_between_m": float(np.linalg.norm(dT[:3, 3])),
         "ego_yaw_between_deg": float(np.degrees(np.arctan2(dT[1, 0], dT[0, 0]))),
+        "ego_yaw_rate_deg_s": float(np.degrees(np.arctan2(dT[1, 0], dT[0, 0]))
+                                    / max(1e-6, abs(sd_c["timestamp"] - sd_l["timestamp"]) * 1e-6)),
+        "f_px": float(np.asarray(K, float)[0, 0]),
         "n_points_both": int(both.sum()),
         "median_px_diff": float(np.median(d)) if d.size else float("nan"),
         "p90_px_diff": float(np.percentile(d, 90)) if d.size else float("nan"),
@@ -177,14 +180,26 @@ def main(argv=None) -> int:
     ok = np.isfinite(m)
     slope = float(np.polyfit(v[ok], m[ok], 1)[0]) if ok.sum() >= 2 else float("nan")
     corr = float(np.corrcoef(v[ok], m[ok])[0, 1]) if ok.sum() >= 2 else float("nan")
+    # Tách các sample xe đi gần thẳng (|yaw rate| < 2°/s) khỏi các sample đang rẽ
+    yr = np.array([abs(r["ego_yaw_rate_deg_s"]) for r in rows])
+    st = ok & (yr < 2.0)
+    slope_st = float(np.polyfit(v[st], m[st], 1)[0]) if st.sum() >= 2 else float("nan")
+    corr_st = float(np.corrcoef(v[st], m[st])[0, 1]) if st.sum() >= 2 else float("nan")
+    # Lệch do quay dự đoán theo f·ω·|Δt| (không phụ thuộc khoảng cách), so với độ chênh đo được
+    for r in rows:
+        r["rotation_only_pred_px"] = float(r["f_px"] * np.radians(abs(r["ego_yaw_rate_deg_s"]))
+                                           * abs(r["dt_cam_minus_lidar_ms"]) * 1e-3)
     out = Path(args.out)
     write_json(out / "stretch_ST1.json", {
         "dataset": args.version, "n_samples": len(rows), "min_depth_m": MIN_DEPTH,
         "method": "(a) {L}→ego(t_lidar)→{C}; (b) {L}→ego(t_lidar)→global→ego(t_cam)→{C}; trung vị |uv_a − uv_b|",
         "fit_median_px_per_mps": slope, "corr_speed_vs_median_px": corr,
+        "straight_only": {"yaw_rate_max_deg_s": 2.0, "n": int(st.sum()), "fit_median_px_per_mps": slope_st,
+                          "corr_speed_vs_median_px": corr_st},
         "samples": [{k: v for k, v in r.items() if k != "_plot"} for r in rows]})
     plot(rows, out / "stretch_ST1_speed.png")
-    print(f"ST1: độ dốc ≈ {slope:.2f} px/(m/s), tương quan = {corr:.2f}")
+    print(f"ST1: độ dốc ≈ {slope:.2f} px/(m/s), tương quan = {corr:.2f}; chỉ xe đi thẳng ({int(st.sum())} sample): "
+          f"độ dốc ≈ {slope_st:.2f} px/(m/s), tương quan = {corr_st:.2f}")
     return 0
 
 
@@ -196,7 +211,9 @@ def plot(rows, path):
     fig, ax = plt.subplots(1, 2, figsize=(11, 3.8))
     v = [r["ego_speed_mps"] for r in rows]
     m = [r["median_px_diff"] for r in rows]
-    ax[0].scatter(v, m, color="#2f6db5", zorder=3)
+    yr = [abs(r["ego_yaw_rate_deg_s"]) for r in rows]
+    sc = ax[0].scatter(v, m, c=yr, cmap="viridis", vmin=0, vmax=max(5.0, max(yr)), zorder=3, edgecolor="black", lw=0.4)
+    fig.colorbar(sc, ax=ax[0], label="|yaw rate| (°/s)")
     for r in rows:
         ax[0].annotate(r["scene"], (r["ego_speed_mps"], r["median_px_diff"]), fontsize=7, xytext=(3, 3),
                        textcoords="offset points")
